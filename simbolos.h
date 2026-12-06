@@ -3,7 +3,7 @@
 
 #include "estructuras.h"
 
-int registrarEtiqueta(struct Simbolo tabla[], int totalSimbolos, struct LineaClasif *linea,
-                     int direccion, enum Seccion seccion);
+int registrarEtiqueta(struct Simbolo tabla[], int *totalSimbolos, struct LineaClasif *linea,
+                      int direccion, enum Seccion seccion);
 
 #endif
