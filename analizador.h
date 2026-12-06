@@ -3,32 +3,27 @@
 
 #include "estructuras.h"
 
-#define MAX_TOKENS 32
+#define MAX_TOKENS 64
 
 enum TipoToken {
-    TOK_MNEMONICO,      // MOV, ADD, SUB, CMP, JMP
-    TOK_REGISTRO,       // EAX, EBX, ECX, EDX, ESI, EDI, ESP, EBP
-    TOK_DIRECTIVA,      // BITS, SECTION, DB, DW, DD
-    TOK_ETIQUETA,       // etiqueta:
-    TOK_IDENTIFICADOR,  // nombres de variables o saltos
-    TOK_NUMERO_DEC,     // 4, 100
-    TOK_NUMERO_HEX,     // 0x10, 1Ah
-    TOK_COMA,           // ,
-    TOK_CORCHETE_IZQ,   // [
-    TOK_CORCHETE_DER,   // ]
-    TOK_OPERADOR,       // +, -, *, /
-    TOK_COMENTARIO,     // ; ...
-    TOK_FIN_LINEA,      // \n o \r\n
+    TOK_PALABRA,         // mnemonicos, registros, nombres de seccion
+    TOK_ETIQUETA,        // nombre seguido de ':'
+    TOK_NUMERO,          // decimal, 0x... o ...h
+    TOK_COMA,            // ,
+    TOK_CORCHETE_IZQ,    // [
+    TOK_CORCHETE_DER,    // ]
+    TOK_OPERADOR,        // + - * /
     TOK_DESCONOCIDO
 };
 
 struct Token {
     enum TipoToken tipo;
     char lexema[MAX_NOMBRE];
+    long valor;
 };
 
 int tokenizarLinea(const char linea[], struct Token tokens[], int maxTokens);
-const char *nombreTipoToken(enum TipoToken tipo);
-struct LineaClasif analizarLinea(char linea[], struct ContextoEns *contexto);
+struct LineaClasif analizarLinea(const char linea[], int numeroLinea);
+void reportarError(struct LineaClasif *linea, const char *mensaje, const char *detalle);
 
 #endif
