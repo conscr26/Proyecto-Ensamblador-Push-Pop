@@ -1,1 +1,2 @@
-mov eax 5
+mov eax, [ebx]
+mov [ecx+4], edx
