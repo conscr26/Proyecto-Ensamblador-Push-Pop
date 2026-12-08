@@ -1,32 +1,42 @@
-#ifndef ESTRUCTURAS_H
+/*
+ * estructuras.h
+ * Archivo de cabecera global del ensamblador de una pasada.
+ * Centraliza las constantes de capacidad, las enumeraciones y las
+ * estructuras de datos que comparten todos los modulos.
+ */
+#ifndef ESTRUCTURAS_H          /* Guarda de inclusion: evita definir dos veces lo mismo */
 #define ESTRUCTURAS_H
 
-#include <stdio.h>
+#include <stdio.h>             /* Necesario para el tipo FILE usado en ContextoEns */
 
-#define MAX_NOMBRE         50
-#define MAX_BYTES          64
-#define MAX_DATOS          16
-#define MAX_MENSAJE        120
-#define MAX_SIMBOLOS       100
-#define MAX_PENDIENTES     200
-#define MAX_LINEAS_CODIGO  500
+/* ---------- Constantes de capacidad ---------- */
+#define MAX_NOMBRE         50     /* Longitud maxima de nombres (etiquetas, operaciones, secciones) */
+#define MAX_BYTES          64     /* Bytes maximos que puede producir una sola linea */
+#define MAX_DATOS          16     /* Valores maximos en una directiva DB, DW o DD */
+#define MAX_MENSAJE        120    /* Longitud maxima del mensaje de error de una linea */
+#define MAX_SIMBOLOS       100    /* Etiquetas maximas en la tabla de simbolos */
+#define MAX_PENDIENTES     200    /* Referencias hacia adelante maximas pendientes de resolver */
+#define MAX_LINEAS_CODIGO  500    /* Lineas traducidas que se guardan en memoria antes de escribir */
 
+/* Clasificacion gramatical de cada linea del archivo fuente */
 enum TipoLinea {
-    INSTRUCCION,
-    ETIQUETA,
-    DATO,
-    CAMBIO_SECCION,
-    DIRECTIVA,
-    COMENTARIO
+    INSTRUCCION,      /* Instruccion ejecutable: MOV, ADD, SUB, CMP, JMP, NOP */
+    ETIQUETA,         /* Linea que solo contiene una etiqueta (nombre:) */
+    DATO,             /* Directiva de datos: DB, DW o DD */
+    CAMBIO_SECCION,   /* Directiva SECTION que cambia entre .text y .data */
+    DIRECTIVA,        /* Otras directivas, como BITS */
+    COMENTARIO        /* Linea vacia o que solo tiene comentario */
 };
 
+/* Segmento activo durante la traduccion */
 enum Seccion {
-    CODIGO,
-    DATOS
+    CODIGO,           /* Segmento de codigo (.text / .code) */
+    DATOS             /* Segmento de datos (.data) */
 };
 
+/* Mnemonicos y directivas reconocidos por el ensamblador */
 enum Mnemonico {
-    M_DESCONOCIDO,
+    M_DESCONOCIDO,    /* Valor de error: el mnemonico no existe en la tabla */
     M_MOV,
     M_ADD,
     M_SUB,
@@ -40,88 +50,95 @@ enum Mnemonico {
     M_DD
 };
 
+/* Modos posibles de un operando */
 enum TipoOperando {
-    OP_NINGUNO,
-    OP_REG32,
-    OP_REG8,
-    OP_INMEDIATO,
-    OP_MEMORIA,
-    OP_ETIQUETA
+    OP_NINGUNO,       /* Sin operando */
+    OP_REG32,         /* Registro de 32 bits (EAX, EBX, ...) */
+    OP_REG8,          /* Registro de 8 bits (AL, BL, ...) */
+    OP_INMEDIATO,     /* Valor numerico literal */
+    OP_MEMORIA,       /* Direccion entre corchetes [ ... ] */
+    OP_ETIQUETA       /* Nombre de etiqueta */
 };
 
+/* Un operando de una instruccion */
 struct Operando {
-    enum TipoOperando tipo;
-    int reg;                  // codigo del registro (0 a 7)
-    int tamano;               // solo memoria: 8 o 32 si se declaro BYTE/DWORD, 0 si no
-    int base;                 // solo memoria: registro base, -1 si no hay
-    long valor;               // inmediato, desplazamiento o direccion
-    char nombre[MAX_NOMBRE];  // etiqueta usada como operando (o nombre de seccion)
+    enum TipoOperando tipo;   /* Que clase de operando es */
+    int reg;                  /* Codigo del registro (0 a 7) */
+    int tamano;               /* Solo memoria: 8 o 32 si se uso BYTE/DWORD, 0 si no */
+    int base;                 /* Solo memoria: codigo del registro base, -1 si no hay */
+    long valor;               /* Inmediato, desplazamiento o direccion */
+    char nombre[MAX_NOMBRE];  /* Nombre de etiqueta usada como operando (o de la seccion) */
 };
 
+/* Resultado del analisis de una linea del archivo fuente */
 struct LineaClasif {
-    int numeroLinea;
-    enum TipoLinea tipo;
-    enum Mnemonico mnemonico;
-    enum Seccion seccion;          // solo para CAMBIO_SECCION
-    char etiqueta[MAX_NOMBRE];
-    char operacion[MAX_NOMBRE];
-    int numOperandos;
-    struct Operando op1;
-    struct Operando op2;
-    long datos[MAX_DATOS];         // valores de DB, DW, DD
-    int numDatos;
-    int error;                     // 1 si la linea tiene error
-    char mensajeError[MAX_MENSAJE];
+    int numeroLinea;               /* Numero de linea en programa.asm (empieza en 1) */
+    enum TipoLinea tipo;           /* Clasificacion de la linea */
+    enum Mnemonico mnemonico;      /* Mnemonico o directiva encontrada */
+    enum Seccion seccion;          /* Solo para CAMBIO_SECCION: a que segmento cambia */
+    char etiqueta[MAX_NOMBRE];     /* Etiqueta definida en la linea, vacia si no hay */
+    char operacion[MAX_NOMBRE];    /* Texto original del mnemonico */
+    int numOperandos;              /* Cantidad de operandos validos encontrados */
+    struct Operando op1;           /* Primer operando (destino) */
+    struct Operando op2;           /* Segundo operando (origen) */
+    long datos[MAX_DATOS];         /* Valores de DB, DW o DD */
+    int numDatos;                  /* Cantidad de valores en datos[] */
+    int error;                     /* 1 si la linea tiene error, 0 si no */
+    char mensajeError[MAX_MENSAJE];/* Descripcion del error */
 };
 
+/* Entrada de la tabla de simbolos */
 struct Simbolo {
-    char nombre[MAX_NOMBRE];
-    int direccion;
-    enum Seccion seccion;
+    char nombre[MAX_NOMBRE];  /* Nombre de la etiqueta */
+    int direccion;            /* Direccion donde fue definida */
+    enum Seccion seccion;     /* Segmento donde fue definida */
 };
 
+/* Bytes de codigo maquina producidos por una linea */
 struct BufferCodigo {
-    unsigned char bytes[MAX_BYTES];
-    int tamano;
+    unsigned char bytes[MAX_BYTES];  /* Arreglo de bytes generados */
+    int tamano;                      /* Cuantos bytes validos hay en bytes[] */
 };
 
+/* Tipo de referencia pendiente */
 enum TipoRef {
-    REF_ABSOLUTA,    // se escribe la direccion completa
-    REF_RELATIVA     // se escribe el desplazamiento para JMP
+    REF_ABSOLUTA,    /* Se escribe la direccion completa de la etiqueta */
+    REF_RELATIVA     /* Se escribe el desplazamiento relativo (usado por JMP) */
 };
 
-// Referencia a una etiqueta que aun no estaba definida al traducir la linea
+/* Referencia a una etiqueta que aun no estaba definida al traducir la linea */
 struct RefPendiente {
-    char etiqueta[MAX_NOMBRE];
-    int numeroLinea;   // linea del archivo donde aparece la referencia
-    int indiceLinea;   // posicion de la linea dentro de Programa.lineas
-    int posicion;      // byte dentro de esa linea donde va el valor
-    int tamano;        // cuantos bytes ocupa el valor (1 o 4)
-    int direccion;     // direccion de la instruccion que la contiene
-    enum TipoRef tipo;
+    char etiqueta[MAX_NOMBRE];  /* Nombre de la etiqueta que falta definir */
+    int numeroLinea;            /* Linea del archivo donde aparece la referencia */
+    int indiceLinea;            /* Posicion de esa linea dentro de programa.lineas */
+    int posicion;               /* Byte dentro de esa linea donde se debe escribir el valor */
+    int tamano;                 /* Cuantos bytes ocupa el valor (1 o 4) */
+    int direccion;              /* Direccion de la instruccion que contiene la referencia */
+    enum TipoRef tipo;          /* Absoluta o relativa */
 };
 
-// Una linea ya traducida, guardada para escribirla al final
+/* Una linea ya traducida, guardada para poder escribirla al final */
 struct LineaCodigo {
-    struct BufferCodigo buf;
-    int direccion;
+    struct BufferCodigo buf;    /* Bytes de la linea */
+    int direccion;              /* Direccion donde empieza esa linea */
 };
 
-// Todo el estado del programa durante la traduccion
+/* Estado completo del programa durante la traduccion */
 struct Programa {
-    struct Simbolo simbolos[MAX_SIMBOLOS];
-    int totalSimbolos;
-    struct LineaCodigo lineas[MAX_LINEAS_CODIGO];
-    int totalLineas;
-    struct RefPendiente pendientes[MAX_PENDIENTES];
-    int totalPendientes;
+    struct Simbolo simbolos[MAX_SIMBOLOS];        /* Tabla de simbolos */
+    int totalSimbolos;                            /* Cuantos simbolos hay registrados */
+    struct LineaCodigo lineas[MAX_LINEAS_CODIGO]; /* Lineas ya traducidas */
+    int totalLineas;                              /* Cuantas lineas hay guardadas */
+    struct RefPendiente pendientes[MAX_PENDIENTES]; /* Referencias sin resolver */
+    int totalPendientes;                          /* Cuantas referencias pendientes hay */
 };
 
+/* Contexto de lectura y ubicacion del ensamblador */
 struct ContextoEns {
-    FILE *archivo_entrada;
-    int dir_codigo;
-    int dir_datos;
-    enum Seccion seccion_actual;
+    FILE *archivo_entrada;      /* Flujo abierto de programa.asm */
+    int dir_codigo;             /* Contador de direcciones del segmento de codigo */
+    int dir_datos;              /* Contador de direcciones del segmento de datos */
+    enum Seccion seccion_actual;/* Segmento activo en este momento */
 };
 
-#endif
+#endif /* ESTRUCTURAS_H */
