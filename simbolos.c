@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+
 // Registra la etiqueta de la linea. Devuelve 1 si se registro, 0 si hay error.
 int registrarEtiqueta(struct Simbolo tabla[], int *totalSimbolos, struct LineaClasif *linea,
                       int direccion, enum Seccion seccion) {

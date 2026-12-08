@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+
 struct Entorno {
     struct Programa *prog;
     int direccion;   // direccion de la instruccion que se traduce
