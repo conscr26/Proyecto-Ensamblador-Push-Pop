@@ -6,106 +6,120 @@
 #include "analizador.h"
 #include "simbolos.h"
 #include "traductor.h"
-#include "saltos.h"
 #include "salida.h"
 #include "cierre.h"
 
+#define NOMBRE_ENTRADA "programa.asm"
+#define NOMBRE_SALIDA  "salida.hex"
+
+// Static porque es grande y no debe ir en la pila
+static struct Programa programa;
+
+static void mostrarError(const struct LineaClasif *linea) {
+    printf("ERROR DE ENSAMBLADOR en la linea %d: %s\n", linea->numeroLinea, linea->mensajeError);
+}
+
+static void cancelar(void) {
+    printf("Traduccion cancelada. No se genero salida.\n");
+}
+
 int main(void) {
     struct ContextoEns ctx;
-    struct Simbolo tabla[100];
-    struct RefPendiente pendientes[100];
-    int totalSimbolos = 0;
-    int totalPendientes = 0;
-    char linea[128];
-    FILE *archivoSalida = NULL;
+    struct BufferCodigo buf;
+    struct LineaClasif clasif;
+    char linea[256];
+    int numero = 0;
+    int dirCodigo;
+    int dirDatos;
+    enum Seccion seccion = CODIGO;
+    FILE *salida;
+    int i;
 
-    printf("=== Ensamblador IA-32 ===\n");
+    printf("=== Ensamblador ===\n");
 
-    // Módulo 2 
-    printf("Preparando herramientas y direcciones base...\n");
     prepararHerramientas(&ctx, 0x0000, 0x1000);
+    dirCodigo = ctx.dir_codigo;
+    dirDatos = ctx.dir_datos;
 
-    // Módulo 1 
-    printf("Abriendo archivo 'programa.asm'...\n");
-    if (!abrirArchivo("programa.asm", &ctx)) {
+    printf("Abriendo archivo '%s'...\n", NOMBRE_ENTRADA);
+    if (!abrirArchivo(NOMBRE_ENTRADA, &ctx)) {
         printf("Error al abrir el archivo de entrada.\n");
         return 1;
     }
-    printf("Archivo abierto correctamente.\n");
 
-    // Preparar archivo de salida 
-    printf("Creando archivo de salida 'salida.hex'...\n");
-    archivoSalida = fopen("salida.hex", "w");
-    if (archivoSalida == NULL) {
-        printf("Error al crear el archivo de salida.\n");
-        if (ctx.archivo_entrada != NULL) {
-            fclose(ctx.archivo_entrada);
-        }
-        return 1;
-    }
-    printf("Archivo de salida creado correctamente.\n");
-
-    // Ciclo principal: 3.1 -> 3.2 -> 3.3 -> 3.4 -> Módulo 4 
-    printf("Iniciando analisis y traduccion...\n");
+    // Una sola pasada: analizar, registrar etiquetas y traducir cada linea
     while (fgets(linea, sizeof(linea), ctx.archivo_entrada) != NULL) {
-        struct LineaClasif clasif = analizarLinea(linea, &ctx);
+        int *dir;
 
-        if (clasif.tipo == COMENTARIO) {
-            continue;
+        numero++;
+        clasif = analizarLinea(linea, numero);
+        if (clasif.error) {
+            mostrarError(&clasif);
+            cancelar();
+            fclose(ctx.archivo_entrada);
+            return 1;
+        }
+
+        dir = (seccion == DATOS) ? &dirDatos : &dirCodigo;
+
+        if (clasif.etiqueta[0] != '\0') {
+            if (!registrarEtiqueta(programa.simbolos, &programa.totalSimbolos, &clasif, *dir, seccion)) {
+                mostrarError(&clasif);
+                cancelar();
+                fclose(ctx.archivo_entrada);
+                return 1;
+            }
         }
 
         if (clasif.tipo == CAMBIO_SECCION) {
-            if (strstr(clasif.operacion, "data") != NULL || strstr(clasif.operandos, "data") != NULL) {
-                ctx.seccion_actual = DATOS;
-                printf("Cambiando a seccion de datos...\n");
-            } else {
-                ctx.seccion_actual = CODIGO;
-                printf("Cambiando a seccion de codigo...\n");
-            }
+            seccion = clasif.seccion;
             continue;
         }
 
-        if (clasif.etiqueta[0] != '\0') {
-            int dirActual = (ctx.seccion_actual == DATOS) ? ctx.dir_datos : ctx.dir_codigo;
-            if (registrarEtiqueta(tabla, totalSimbolos, &clasif, dirActual, ctx.seccion_actual)) {
-                printf("Etiqueta '%s' registrada.\n", clasif.etiqueta);
-                totalSimbolos++;
-            } else {
-                printf("Etiqueta duplicada o no registrada: '%s'.\n", clasif.etiqueta);
-            }
-        } else {
-            registrarEtiqueta(tabla, totalSimbolos, &clasif, ctx.dir_codigo, ctx.seccion_actual);
-        }
-
         if (clasif.tipo == INSTRUCCION || clasif.tipo == DATO) {
-            struct BufferCodigo buf;
-            printf("Traduciendo '%s %s'...\n", clasif.operacion, clasif.operandos);
-            buf = traducirHexadecimal(clasif);
-
-            if (totalPendientes > 0) {
-                printf("Resolviendo saltos pendientes...\n");
-                buf = resolverSaltos(tabla, totalSimbolos, pendientes, totalPendientes, buf);
+            if (programa.totalLineas >= MAX_LINEAS_CODIGO) {
+                printf("ERROR DE ENSAMBLADOR en la linea %d: el programa es demasiado largo\n", numero);
+                cancelar();
+                fclose(ctx.archivo_entrada);
+                return 1;
             }
 
-            generarSalida(buf, archivoSalida);
-            generarSalida(buf, stdout);
+            traducirLinea(&clasif, &programa, &buf, *dir);
+            if (clasif.error) {
+                mostrarError(&clasif);
+                cancelar();
+                fclose(ctx.archivo_entrada);
+                return 1;
+            }
+
+            programa.lineas[programa.totalLineas].buf = buf;
+            programa.lineas[programa.totalLineas].direccion = *dir;
+            programa.totalLineas++;
+            *dir += buf.tamano;
         }
     }
 
-    printf("Traduccion completada.\n");
+    fclose(ctx.archivo_entrada);
 
-    if (ctx.archivo_entrada != NULL) {
-        fclose(ctx.archivo_entrada);
-        ctx.archivo_entrada = NULL;
-    }
-
-    // Módulo 5 
-    printf("Cerrando archivos y liberando recursos...\n");
-    if (!liberarRecursos(archivoSalida, tabla, 0)) {
-        printf("Advertencia al cerrar recursos.\n");
+    // Al final del archivo ya se conocen todas las etiquetas: completar los saltos pendientes
+    if (!resolverPendientes(&programa)) {
+        cancelar();
         return 1;
     }
-    printf("Recursos liberados y programa finalizado.\n");
 
+    // Solo ahora se crea el archivo de salida
+    salida = fopen(NOMBRE_SALIDA, "w");
+    if (salida == NULL) {
+        printf("Error al crear el archivo de salida.\n");
+        return 1;
+    }
+
+    for (i = 0; i < programa.totalLineas; i++) {
+        generarSalida(programa.lineas[i].buf, salida);
+        generarSalida(programa.lineas[i].buf, stdout);
+    }
+
+    liberarRecursos(salida, NULL, 0);
+    printf("Traduccion completada sin errores.\n");
     return 0;
 }
